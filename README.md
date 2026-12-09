@@ -186,6 +186,31 @@ export const dynamic = "force-dynamic"
   back to. Pass `{ reviewsApiCacheControl }` to `createReviewsHandlers` to
   override the `no-store` default.
 
+### Reading the public route from a page
+
+`fetchPublicReviewsDisplay` (also exported from `@rhize/reviews/next`) reads
+the site's own public reviews route over HTTPS, so page regeneration needs no
+OIDC context or Blob access of its own:
+
+```ts
+import { fetchPublicReviewsDisplay } from "@rhize/reviews/next"
+
+const { reviews, meta } = await fetchPublicReviewsDisplay("https://www.example.com")
+```
+
+- Pass a trusted canonical origin from deployment configuration, never a
+  request `Host` header. Anything other than a bare `https://host` origin is
+  rejected before a connection is made.
+- `endpoint` selects `/api/google-reviews` (default), `/api/reviews` or
+  `/api/google-reviews/display`.
+- It throws on a non-2xx response, a payload over 2 MiB, a malformed payload,
+  or a request longer than 8 seconds. By default it also throws when the
+  snapshot is stale or was never written; pass `{ rejectStale: false }` to
+  accept those.
+- It returns only the public display fields (`PublicReview`,
+  `PublicReviewsDisplay`). Cache successful values and handle failures outside
+  that cache, so a transient read cannot replace the last good result.
+
 ## Environment variables
 
 | Variable | Purpose |

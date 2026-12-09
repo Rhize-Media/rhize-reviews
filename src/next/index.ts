@@ -214,3 +214,6 @@ export function createReviewsHandlers(
 
   return { refreshReviewsGET, dataforseoWebhookPOST, dataforseoWebhookGET, reviewsApiGET }
 }
+
+export { fetchPublicReviewsDisplay } from "./display.js"
+export type { PublicReview, PublicReviewsDisplay } from "./display.js"
