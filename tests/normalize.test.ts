@@ -40,7 +40,7 @@ describe("normalizeReviewItem", () => {
     expect(result?.rating).toBe(3)
   })
 
-  test("clamps an out-of-range rating (7 -> 5)", () => {
+  test("rejects an out-of-range rating", () => {
     const result = normalizeReviewItem(
       {
         review_id: "r3",
@@ -52,10 +52,10 @@ describe("normalizeReviewItem", () => {
       "loc-1",
     )
 
-    expect(result?.rating).toBe(5)
+    expect(result).toBeNull()
   })
 
-  test("rounds a fractional rating", () => {
+  test("rejects a fractional rating", () => {
     const result = normalizeReviewItem(
       {
         review_id: "r3b",
@@ -67,7 +67,7 @@ describe("normalizeReviewItem", () => {
       "loc-1",
     )
 
-    expect(result?.rating).toBe(4)
+    expect(result).toBeNull()
   })
 
   test("drops items missing review_id", () => {

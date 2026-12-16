@@ -1,6 +1,8 @@
+import { createReviewsClient, type ReviewsClient } from "../client.js"
+import { isGoogleUrl, locationDisplay, reviewsAreStale } from "../google.js"
 import { ReviewsError } from "../errors.js"
-import type { ReviewsClient } from "../client.js"
-import type { GoogleReview, LocationSyncMetadata, ReviewSyncMode } from "../types.js"
+import type { GoogleReview, LocationSyncMetadata, ReviewLocation, ReviewsConfig, ReviewSyncMode } from "../types.js"
+import type { PublicReview } from "./display.js"
 
 const GATEWAY_ERROR_CODES = new Set(["dataforseo_billing", "dataforseo_request_failed", "task_rejected"])
 const MAX_POSTBACK_BYTES = 10 * 1024 * 1024
@@ -52,22 +54,10 @@ interface PublicLocationMeta {
   lastResultAt?: string
 }
 
-interface PublicReview {
-  id: string
-  locationKey: string
-  authorName: string
-  rating: 1 | 2 | 3 | 4 | 5
-  text: string
-  publishedAt: string
-  relativeTime?: string
-  reviewUrl?: string
-  profileImageUrl?: string
-  ownerReply?: { text: string; publishedAt?: string }
-}
-
 export interface CreateReviewsHandlersOptions {
   /** `Cache-Control` header value for `reviewsApiGET`. Default: `"no-store"`. */
   reviewsApiCacheControl?: string
+  staleAfterDays?: number
 }
 
 function toPublicLocationMeta(loc: LocationSyncMetadata): PublicLocationMeta {
@@ -89,8 +79,8 @@ function toPublicReview(review: GoogleReview): PublicReview {
     text: review.text,
     publishedAt: review.publishedAt,
     ...(review.relativeTime !== undefined ? { relativeTime: review.relativeTime } : {}),
-    ...(review.reviewUrl !== undefined ? { reviewUrl: review.reviewUrl } : {}),
-    ...(review.profileImageUrl !== undefined ? { profileImageUrl: review.profileImageUrl } : {}),
+    ...(review.reviewUrl && isGoogleUrl(review.reviewUrl, "reviewUrl") ? { reviewUrl: review.reviewUrl } : {}),
+    ...(review.profileImageUrl && isGoogleUrl(review.profileImageUrl, "profileImageUrl") ? { profileImageUrl: review.profileImageUrl } : {}),
     ...(review.ownerReply !== undefined ? { ownerReply: review.ownerReply } : {}),
   }
 }
@@ -115,6 +105,12 @@ export function createReviewsHandlers(
 
     try {
       const result = await client.runRefresh({ forceFull })
+      if (result.rejected.length) {
+        const partial = result.accepted.length > 0
+        return Response.json({ ...result, rejected: result.rejected.map(({ locationKey, statusCode }) => ({ locationKey, statusCode })),
+          ok: false, error: partial ? "partial_rejection" : "task_rejected" },
+          { status: partial ? 207 : 502 })
+      }
       return Response.json(result, { status: 200 })
     } catch (error) {
       if (error instanceof ReviewsError) {
@@ -199,7 +195,7 @@ export function createReviewsHandlers(
 
     const meta = snapshot
       ? {
-          stale: snapshot.readState?.stale ?? false,
+          stale: reviewsAreStale(snapshot, options.staleAfterDays),
           lastUpdated: snapshot.lastUpdated,
           totalReviews: snapshot.metadata.totalReviews,
           averageRating: snapshot.metadata.averageRating,
@@ -217,3 +213,55 @@ export function createReviewsHandlers(
 
 export { fetchPublicReviewsDisplay } from "./display.js"
 export type { PublicReview, PublicReviewsDisplay } from "./display.js"
+
+/** Single Google listing on Vercel. No task is submitted by construction or a page read. */
+export function createVercelReviews(options: {
+  businessName: string
+  location: ReviewLocation & { identifier: { placeId: string } | { cid: string } }
+  publicBaseUrl: string
+  hooks: ReviewsConfig["hooks"]
+  sync?: ReviewsConfig["sync"]
+  env?: Record<string, string | undefined>
+  displayLimit?: number
+  select?: (reviews: readonly PublicReview[]) => readonly PublicReview[]
+}) {
+  const env = options.env ?? process.env
+  const storeId = env.REVIEWS_BLOB_STORE_ID || env.BLOB_STORE_ID
+  const secret = env.DATAFORSEO_WEBHOOK_SECRET ?? ""
+  const cron = env.CRON_SECRET ?? ""
+  const client = createReviewsClient({
+    businessName: options.businessName,
+    locations: [options.location],
+    webhook: { secret, publicBaseUrl: options.publicBaseUrl },
+    cron: { secret: cron },
+    dataforseo: { login: env.DATAFORSEO_USERNAME ?? "", password: env.DATAFORSEO_PASSWORD ?? "" },
+    storage: storeId ? { storeId, requireListingIdentity: true } : {},
+    hooks: options.hooks,
+    sync: { recoverPendingOnly: true, ...options.sync },
+  })
+  const handlers = createReviewsHandlers(client)
+  const headers = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }
+  const unavailable = () => Response.json({ ok: false, error: "reviews_unavailable" }, { status: 503, headers })
+  const active = env.VERCEL_ENV === "production" && !!storeId
+  const writable = active && secret.length >= 32 && cron.length >= 32 && secret !== cron
+  return {
+    refreshGET: async (request: Request) => writable ? handlers.refreshReviewsGET(request) : unavailable(),
+    webhookPOST: async (request: Request) => writable ? handlers.dataforseoWebhookPOST(request) : unavailable(),
+    async displayGET() {
+      if (!active) return unavailable()
+      try {
+        const snapshot = await client.readSnapshot()
+        if (snapshot?.metadata.businessName !== options.businessName) return unavailable()
+        const display = locationDisplay(snapshot, options.location.key, {
+          staleAfterDays: options.sync?.staleAfterDays ?? 14,
+          limit: options.displayLimit ?? 100,
+          abbreviateNames: true,
+          ...(options.select ? { select: options.select } : {}),
+        })
+        return display && !display.meta.stale ? Response.json(display, { headers }) : unavailable()
+      } catch {
+        return unavailable()
+      }
+    },
+  }
+}

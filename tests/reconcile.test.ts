@@ -377,6 +377,7 @@ describe("reconcileReviews", () => {
         taskId: "solo-listing-count",
         mode: "incremental",
         listingReviewCount: 4,
+        listingRating: 4.5,
       }),
       NOW,
     )
@@ -406,5 +407,32 @@ describe("reconcileReviews", () => {
     )
 
     expect(result.snapshot.metadata.perLocation["vineland"]?.fullLeaseUntil).toBeNull()
+  })
+})
+
+describe("provider coverage", () => {
+  it("never marks a missing review on invalid, duplicate, overreported or underreported coverage", () => {
+    const base = withReviews([review("keep")])
+    for (const input of [
+      batch([], { itemsCount: 1, listingReviewCount: 1, invalidItemsCount: 1 }),
+      batch([review("a"), review("a")], { listingReviewCount: 2 }),
+      batch([review("a")], { listingReviewCount: 0 }),
+      batch([review("a")], { listingReviewCount: 1.5 }),
+    ]) {
+      const result = reconcileReviews(base, { ...input, mode: "full", removalEnabled: true }, NOW)
+      expect(result.completeFullSnapshot).toBe(false)
+      expect(result.changes.pendingRemoval).toBe(0)
+      expect(result.changes.removed).toBe(0)
+    }
+  })
+
+  it("retains a dated listing pair when a later sample lacks either field", () => {
+    const solo = createEmptySnapshot("Test", [LOCATIONS[0]!], NOW)
+    const first = reconcileReviews(solo, batch([review("one")], { listingReviewCount: 122, listingRating: 4.8 }), NOW)
+    for (const partial of [{}, { listingRating: 2 }, { listingReviewCount: 5 }]) {
+      const result = reconcileReviews(first.snapshot, batch([review("two")], { ...partial, taskId: "new", resultAt: NOW }), NOW)
+      expect(result.snapshot.metadata).toMatchObject({ totalReviews: 122, averageRating: 4.8 })
+      expect(result.snapshot.metadata.perLocation.vineland?.listing?.observedAt).toBe("2026-08-28T15:55:00.000Z")
+    }
   })
 })

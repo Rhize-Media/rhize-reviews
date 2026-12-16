@@ -1,3 +1,5 @@
+import { isFreshReviewDate, isGoogleUrl } from "../google.js"
+
 /** The data already exposed by the public reviews route; never a Blob snapshot. */
 export interface PublicReview {
   id: string
@@ -47,7 +49,7 @@ function parseReview(value: unknown): PublicReview {
   const review: PublicReview = { id, locationKey, authorName, rating, text, publishedAt }
   for (const key of ["relativeTime", "reviewUrl", "profileImageUrl"] as const) {
     const item = optionalText(value, key)
-    if (item !== undefined) review[key] = item
+    if (item !== undefined && (key === "relativeTime" || isGoogleUrl(item, key))) review[key] = item
   }
   if (ownerReply !== undefined) {
     if (!record(ownerReply) || typeof ownerReply.text !== "string") throw new Error("Invalid public reviews payload")
@@ -90,7 +92,7 @@ async function readPublicPayload(response: Response): Promise<unknown> {
  */
 export async function fetchPublicReviewsDisplay(
   origin: string,
-  options: { fetch?: Fetch; endpoint?: "/api/google-reviews" | "/api/reviews" | "/api/google-reviews/display"; rejectStale?: boolean } = {},
+  options: { fetch?: Fetch; endpoint?: "/api/google-reviews" | "/api/reviews" | "/api/google-reviews/display"; rejectStale?: boolean; staleAfterDays?: number; locationKey?: string } = {},
 ): Promise<PublicReviewsDisplay> {
   const url = new URL(origin)
   if (url.protocol !== "https:" || url.username || url.password ||
@@ -120,11 +122,16 @@ export async function fetchPublicReviewsDisplay(
       typeof averageRating !== "number" || !Number.isFinite(averageRating) || averageRating < 0 || averageRating > 5) {
     throw new Error("Invalid public reviews payload")
   }
-  if (options.rejectStale !== false && (stale || lastUpdated === null)) {
+  const expired = stale || !isFreshReviewDate(lastUpdated, options.staleAfterDays ?? 14)
+  if (options.rejectStale !== false && expired) {
     throw new Error("No fresh public reviews snapshot")
   }
+  const reviews = payload.reviews.map(parseReview)
+  if (options.locationKey && reviews.some(review => review.locationKey !== options.locationKey)) {
+    throw new Error("Unexpected review location")
+  }
   return {
-    reviews: payload.reviews.map(parseReview),
-    meta: { stale, lastUpdated: typeof lastUpdated === "string" ? lastUpdated : null, totalReviews, averageRating },
+    reviews,
+    meta: { stale: expired, lastUpdated, totalReviews, averageRating },
   }
 }

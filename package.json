@@ -1,7 +1,7 @@
 {
   "name": "@rhize/reviews",
-  "version": "0.1.4",
-  "description": "Google reviews pipeline for Next.js sites: DataForSEO task → postback webhook → private Vercel Blob snapshot → cached reader",
+  "version": "0.1.5",
+  "description": "Google reviews pipeline for Next.js sites: DataForSEO task \u2192 postback webhook \u2192 private Vercel Blob snapshot \u2192 cached reader",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -19,15 +19,18 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./next": {
       "types": "./dist/next/index.d.ts",
-      "import": "./dist/next/index.js"
+      "import": "./dist/next/index.js",
+      "default": "./dist/next/index.js"
     },
     "./sentry": {
       "types": "./dist/sentry/index.d.ts",
-      "import": "./dist/sentry/index.js"
+      "import": "./dist/sentry/index.js",
+      "default": "./dist/sentry/index.js"
     }
   },
   "sideEffects": false,

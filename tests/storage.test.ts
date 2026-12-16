@@ -83,6 +83,21 @@ function makeDeps() {
 }
 
 describe("createStorage: readFresh", () => {
+  it("refuses to take a lease or publish into a different business or listing with shared keys", async () => {
+    for (const foreign of [
+      createEmptySnapshot("Other business", LOCATIONS, NOW),
+      createEmptySnapshot("Biz", [{ ...LOCATIONS[0]!, identifier: { cid: "other" } }, LOCATIONS[1]!], NOW),
+    ]) {
+      const deps = makeDeps()
+      deps.get.mockImplementation(async () => blobResult(foreign, '"foreign"'))
+      const storage = createStorage(baseConfig({requireListingIdentity:true}), deps)
+      await expect(storage.readFresh()).rejects.toMatchObject({code:"storage_owner_mismatch"})
+      await expect(storage.acquireCronLease(new Date(NOW), 1000)).rejects.toMatchObject({code:"storage_unavailable"})
+      await expect(storage.writeReconciled(batch("a"))).rejects.toMatchObject({code:"storage_unavailable"})
+      expect(deps.put).not.toHaveBeenCalled()
+    }
+  })
+
   it("reads the v3 pathname with private access, cache bypass, and identity encoding", async () => {
     const deps = makeDeps()
     const empty = createEmptySnapshot("Biz", LOCATIONS, NOW)
@@ -797,8 +812,9 @@ describe("createStorage: leases", () => {
     })
     const storage = createStorage(baseConfig(), deps)
 
-    await storage.recordPendingTasks([{ taskId: "new", locationKey: "vineland", mode: "incremental", depth: 10 }])
+    await storage.recordPendingTasks([{ taskId: "new", locationKey: "vineland", mode: "full", depth: 100 }])
 
+    expect(stored.metadata.perLocation.vineland?.lastFullAttemptAt).toBe(NOW)
     expect(stored.metadata.pendingTasks.map(t => t.taskId)).toEqual(["recent", "new"])
   })
 

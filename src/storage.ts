@@ -115,7 +115,17 @@ export function createStorage(cfg: ReviewsConfig, deps: StorageDeps = {}) {
         schemaVersion: raw.schemaVersion,
       })
     }
-    return migrateSnapshot(raw, migrateContext())
+    const snapshot = migrateSnapshot(raw, migrateContext())
+    // Never acquire a lease or reconcile into another site's store. Older
+    // low-level clients may opt into strict identity after migrating their data.
+    if ((snapshot && snapshot.metadata.businessName !== cfg.businessName) ||
+        (cfg.storage.requireListingIdentity && (!snapshot || cfg.locations.some(location => {
+          const stored = snapshot.metadata.perLocation[location.key]?.identifier
+          return !stored || JSON.stringify(stored) !== JSON.stringify(location.identifier)
+        })))) {
+      throw new ReviewsError("storage_owner_mismatch", "Review store does not match this business or listing")
+    }
+    return snapshot
   }
 
   async function readAt(pathname: string, auth: Auth): Promise<{ raw: unknown; etag: string } | null> {
@@ -356,6 +366,11 @@ export function createStorage(cfg: ReviewsConfig, deps: StorageDeps = {}) {
     if (accepted.length === 0) return
     await updateMetadata(snapshot => {
       const createdAt = nowIso()
+      const perLocation = { ...snapshot.metadata.perLocation }
+      for (const task of accepted) {
+        const loc = perLocation[task.locationKey]
+        if (loc && task.mode === "full") perLocation[task.locationKey] = { ...loc, lastFullAttemptAt: createdAt }
+      }
       const cutoff = Date.parse(createdAt) - PENDING_TASK_MAX_AGE_MS
       // Entries whose postback never arrived would otherwise accumulate forever.
       const live = snapshot.metadata.pendingTasks.filter(task => {
@@ -366,7 +381,10 @@ export function createStorage(cfg: ReviewsConfig, deps: StorageDeps = {}) {
         ...snapshot,
         metadata: {
           ...snapshot.metadata,
-          pendingTasks: [...live, ...accepted.map(task => ({ ...task, createdAt }))],
+          perLocation,
+          pendingTasks: [...live, ...accepted
+            .filter(task => !snapshot.processedTasks.some(receipt => receipt.taskId === task.taskId))
+            .map(task => ({ ...task, createdAt }))],
         },
       }
     })

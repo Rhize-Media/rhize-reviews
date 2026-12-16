@@ -1,4 +1,5 @@
-import { describeReport, safeErrorExtra, type ReportHint, type ReportLevel } from "../report.js"
+import { ReviewsError } from "../errors.js"
+import { safeContext, describeReport, safeErrorExtra, type ReportHint, type ReportLevel } from "../report.js"
 
 type CaptureContext = {
   level?: ReportLevel
@@ -28,13 +29,13 @@ export function createSentryReporter(sentry: SentryLike, options: { extra?: Reco
     const capture: CaptureContext = {
       level: hint.level,
       tags: hint.tags,
-      extra: { ...options.extra, ...context, ...safeErrorExtra(error) },
+      extra: { ...safeContext({ ...options.extra, ...context }), ...safeErrorExtra(error) },
     }
     if (hint.fingerprint) capture.fingerprint = hint.fingerprint
     if (hint.message) {
       sentry.captureMessage(hint.message, capture)
       return
     }
-    sentry.captureException(error, capture)
+    sentry.captureException(new ReviewsError(hint.code, "Google reviews: " + hint.code), capture)
   }
 }

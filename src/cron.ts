@@ -18,32 +18,27 @@ export function selectTaskRequests(
   const results: Array<{ location: ReviewLocation; mode: ReviewSyncMode; depth: number }> = []
 
   for (const location of locations) {
-    const pending = snapshot?.metadata.pendingTasks.find(task => task.locationKey === location.key)
-    if (pending) {
-      const createdAtMs = Date.parse(pending.createdAt)
-      if (Number.isFinite(createdAtMs) && nowMs - createdAtMs < PENDING_TASK_LIVE_WINDOW_MS) {
-        continue
-      }
-    }
+    if (snapshot?.metadata.pendingTasks.some(task =>
+      task.locationKey === location.key && nowMs - Date.parse(task.createdAt) < PENDING_TASK_LIVE_WINDOW_MS
+    )) continue
 
     const perLocation = snapshot?.metadata.perLocation[location.key]
 
     const fullLeaseUntilMs = perLocation?.fullLeaseUntil ? Date.parse(perLocation.fullLeaseUntil) : Number.NaN
     const leaseActive = Number.isFinite(fullLeaseUntilMs) && fullLeaseUntilMs > nowMs
 
-    const lastFullReconciledAtMs = perLocation?.lastFullReconciledAt
-      ? Date.parse(perLocation.lastFullReconciledAt)
-      : Number.NaN
-    const cooldownElapsed = !Number.isFinite(lastFullReconciledAtMs) || nowMs - lastFullReconciledAtMs >= cooldownMs
-
-    const fullDue = opts.fullEnabled && !leaseActive && (opts.forceFull || cooldownElapsed)
+    // A paid scan still counts when partial, capped, or running without deletion.
+    const attempt = perLocation?.lastFullAttemptAt ?? perLocation?.lastFullReconciledAt
+    const lastFull = attempt ? Date.parse(attempt) : Number.NaN
+    const cooldownElapsed = !Number.isFinite(lastFull) || nowMs - lastFull >= cooldownMs
+    const fullDue = !leaseActive && (opts.forceFull || (opts.fullEnabled && cooldownElapsed))
 
     if (!fullDue) {
       results.push({ location, mode: "incremental", depth: opts.incrementalDepth })
       continue
     }
 
-    const knownTotal = perLocation?.reviewsCount ?? FULL_DEPTH_FLOOR
+    const knownTotal = perLocation?.listing?.count ?? perLocation?.reviewsCount ?? FULL_DEPTH_FLOOR
     const depth = Math.min(Math.max(knownTotal + 25, FULL_DEPTH_FLOOR), FULL_DEPTH_CEILING)
     results.push({ location, mode: "full", depth })
   }

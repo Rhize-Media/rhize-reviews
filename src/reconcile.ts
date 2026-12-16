@@ -28,7 +28,7 @@ export function createEmptySnapshot(
 ): ReviewsSnapshot {
   const perLocation: Record<string, LocationSyncMetadata> = {}
   for (const location of locations) {
-    perLocation[location.key] = { count: 0, rating: 0, lastSyncMode: null }
+    perLocation[location.key] = { identifier: location.identifier, count: 0, rating: 0, lastSyncMode: null }
   }
 
   return {
@@ -53,7 +53,7 @@ export function getPublicReviews(
   opts?: { includeStarOnly?: boolean },
 ): GoogleReview[] {
   return snapshot.reviews.filter(review => {
-    if (review.displayable === false) return false
+    if (review.displayable === false || review.pendingRemovalAt) return false
     if (!opts?.includeStarOnly && review.text.trim().length === 0) return false
     return true
   })
@@ -87,6 +87,9 @@ function getIncompleteReason(batch: ReconciliationBatch): string | null {
   const listingCount = batch.listingReviewCount ?? Infinity
   if (batch.itemsCount < listingCount) return "listing_count_exceeds_items"
   if (batch.itemsCount > batch.requestedDepth) return "requested_depth_truncated"
+  if (!Number.isSafeInteger(listingCount) || listingCount !== batch.itemsCount ||
+      batch.invalidItemsCount !== 0 || batch.reviews.length !== batch.itemsCount ||
+      new Set(batch.reviews.map(review => review.id)).size !== batch.itemsCount) return "invalid_coverage"
   return null
 }
 
@@ -102,7 +105,7 @@ export function computeAggregates(
   let totalRated = 0
 
   for (const review of reviews) {
-    if (review.displayable === false) continue
+    if (review.displayable === false || review.pendingRemovalAt) continue
     totalCount += 1
     totalSum += review.rating
     totalRated += 1
@@ -247,12 +250,13 @@ export function reconcileReviews(
 
   const locationKeys = Object.keys(current.metadata.perLocation)
   const aggregates = computeAggregates(reviews, locationKeys)
-  const isSingleLocationConfig = locationKeys.length === 1
-  const overrideRating =
-    isSingleLocationConfig && batch.listingRating !== undefined ? batch.listingRating : undefined
-
-  const overrideCount =
-    isSingleLocationConfig && batch.listingReviewCount !== undefined ? batch.listingReviewCount : undefined
+  // Never mix a partial sample with a provider-wide rating. Keep the pair and its source date.
+  const { listingReviewCount: count, listingRating: rating } = batch
+  const listing = count !== undefined && Number.isSafeInteger(count) && count >= batch.itemsCount &&
+    batch.invalidItemsCount === 0 &&
+    (count === 0 || (rating !== undefined && rating >= 1 && rating <= 5))
+    ? { count, rating: count === 0 ? 0 : rating!, observedAt: batch.resultAt }
+    : previousLocationSync?.listing
 
   const perLocation: Record<string, LocationSyncMetadata> = {}
   for (const key of locationKeys) {
@@ -260,10 +264,12 @@ export function reconcileReviews(
     const computed = aggregates.perLocation[key]!
     const isBatchLocation = key === batch.locationKey
 
+    const summary = isBatchLocation ? listing : previous?.listing
     perLocation[key] = {
       ...previous,
-      count: overrideCount !== undefined ? overrideCount : computed.count,
-      rating: overrideRating !== undefined ? overrideRating : computed.rating,
+      ...(summary ? { listing: summary } : {}),
+      count: summary?.count ?? computed.count,
+      rating: summary?.rating ?? computed.rating,
       lastSyncMode: isBatchLocation ? batch.mode : (previous?.lastSyncMode ?? null),
       ...(isBatchLocation
         ? {
@@ -271,7 +277,7 @@ export function reconcileReviews(
             lastResultAt: batch.resultAt,
             requestedDepth: batch.requestedDepth,
             itemsCount: batch.itemsCount,
-            reviewsCount: batch.reviewsCount,
+            reviewsCount: listing?.count ?? Math.max(previous?.reviewsCount ?? 0, batch.reviewsCount),
             incompleteReason,
             ...(batch.mode === "incremental" ? { lastIncrementalAt: now } : {}),
             ...(batch.mode === "full" ? { lastFullAttemptAt: now, fullLeaseUntil: null } : {}),
@@ -281,6 +287,7 @@ export function reconcileReviews(
     }
   }
 
+  const single = locationKeys.length === 1 ? listing : undefined
   const cutoff = Date.parse(now) - TASK_RECEIPT_RETENTION_MS
   const processedTasks = [
     ...current.processedTasks.filter(receipt => Date.parse(receipt.processedAt) >= cutoff),
@@ -301,8 +308,8 @@ export function reconcileReviews(
       reviews,
       metadata: {
         ...current.metadata,
-        averageRating: overrideRating !== undefined ? overrideRating : aggregates.averageRating,
-        totalReviews: overrideCount !== undefined ? overrideCount : aggregates.totalReviews,
+        averageRating: single?.rating ?? aggregates.averageRating,
+        totalReviews: single?.count ?? aggregates.totalReviews,
         perLocation,
         lastSuccessfulWriteAt: now,
       },

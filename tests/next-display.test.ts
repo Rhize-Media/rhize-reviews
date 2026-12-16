@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { fetchPublicReviewsDisplay } from "../src/next/index.js"
 
 const origin = "https://example.com"
-const date = "2026-11-24T07:00:00Z"
+const date = new Date().toISOString()
 const review = { id: "id", locationKey: "main", authorName: "Author", rating: 5, text: "", publishedAt: date }
 const meta = { stale: false, lastUpdated: date, totalReviews: 23, averageRating: 4.7 }
 const request = (value: unknown) => vi.fn(async () => Response.json(value))

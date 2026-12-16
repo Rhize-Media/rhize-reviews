@@ -10,23 +10,68 @@ adapter you're using (Next.js route handlers are the primary target below).
 
 ## Install
 
-Install the published package with an exact registry version. The latest published
-version is `0.1.4`, including the Blob-read resilience described below.
+Install the exact release with `npm install --save-exact @rhize/reviews@0.1.5`.
+Use server imports only. Node 20+ is required.
 
-```json
-{
-  "dependencies": {
-    "@rhize/reviews": "0.1.4"
-  }
-}
+## One Google listing on Vercel
+
+Create one private Blob store per business. Set production variables
+`REVIEWS_BLOB_STORE_ID`, `DATAFORSEO_USERNAME`, `DATAFORSEO_PASSWORD` and
+two distinct random secrets of at least 32 characters, `CRON_SECRET` and
+`DATAFORSEO_WEBHOOK_SECRET`. Use the actual canonical HTTPS origin. Never use
+request headers to choose the callback or display origin.
+
+```ts
+import { createConsoleReporter, selectRecentReviews } from "@rhize/reviews"
+import { createVercelReviews } from "@rhize/reviews/next"
+
+export const reviews = createVercelReviews({
+  businessName, publicBaseUrl,
+  location: { key: "main", displayName: businessName, identifier: { placeId }, locationName },
+  sync: { fullReconciliationEnabled: true, removalEnabled: true,
+    incrementalDepth: 10, fullCooldownDays: 30, staleAfterDays: 7 },
+  hooks: { reportError: createConsoleReporter(), revalidate: invalidateReviewPages },
+  select: rows => selectRecentReviews(rows, { rating: 5, limit: 3 }),
+})
 ```
 
-Keep consumers on exact registry versions rather than local tarball paths.
+Mount these handlers as dynamic Node routes. Schedule only the first route,
+for example once daily via Vercel Cron. Page reads never create paid tasks.
 
-Release 0.1.4 was published from reviewed source `f9c4e2c` with the existing
-per-command npm credential after CI trusted publishing rejected access (run
-38442857760). Registry integrity matches the reviewed tarball; this release has
-no CI provenance attestation. Trusted-publisher authentication still needs repair.
+| Method | Path | Handler |
+| --- | --- | --- |
+| GET | `/api/cron/refresh-reviews` | `reviews.refreshGET` |
+| POST | `/api/webhooks/dataforseo` | `reviews.webhookPOST` |
+| GET | `/api/google-reviews` | `reviews.displayGET` |
+
+The adapter requires production and a dedicated store. It refuses existing
+data without a matching business, location key and listing identifier.
+For an older unbound snapshot, use the lower-level client or start with a new
+store after verifying the listing. Writes require both secrets.
+Recovery checks only locally pending task IDs. A live pending task suppresses
+a repeat request for an hour. Full scans use the known count plus 25 (initial
+depth 125, cap 500). Accepted scans count toward cooldown even when partial.
+Only a complete, distinct, valid set can flag missing reviews for removal.
+Hidden pending removals need a second complete pass for deletion. Very large
+listings or a burst beyond incremental depth can leave gaps until reconciliation.
+
+The public route abbreviates surnames, omits replies and profiles, and returns
+503 until it has a fresh listing rating and count from the same observation.
+`select` runs on eligible written reviews before the response cap
+(`displayLimit`, default 100). Supply `matches` to `selectRecentReviews` for
+service-specific text. Keep credentials, routing, scheduling and page relevance
+in the consumer. The lower-level API below also supports multiple locations.
+
+### Search and attribution
+
+Use `googleReviewLinks(placeId, businessName, reviewsUri)` with the listing's
+Google Maps reviews URI. Include the returned profile in the existing business
+entity's `sameAs` and `hasMap`. Render selected quotes, source URLs, author,
+date, selection criteria, the overall listing score and a visible all-reviews
+link in page HTML. Keep the link when the feed is unavailable. Do not derive
+a rating from selected quotes or add self-serving Review or AggregateRating
+markup. See [Google review snippet guidance](https://developers.google.com/search/docs/appearance/structured-data/review-snippet).
+Verify display rights before publishing content.
 
 ## Blob display-read resilience (0.1.4)
 
@@ -163,7 +208,7 @@ export const dynamic = "force-dynamic"
   `Authorization: Bearer <CRON_SECRET>`. Add `?initial=true` for a one-off full
   reconciliation pull (e.g. a manual backfill trigger). Returns 401 if the
   bearer token doesn't match, 503 if the client isn't configured, 502 on a
-  DataForSEO billing/transport failure or a rejected task batch, otherwise 200
+  DataForSEO billing/transport failure or a fully rejected task batch, 207 with `ok: false` for mixed results, otherwise 200
   with the `RefreshResult` JSON.
 - `dataforseoWebhookPOST` — the DataForSEO postback target. Validates the
   `?secret=` query param (constant-time compare) **before reading the request
@@ -205,7 +250,7 @@ const { reviews, meta } = await fetchPublicReviewsDisplay("https://www.example.c
   `/api/google-reviews/display`.
 - It throws on a non-2xx response, a payload over 2 MiB, a malformed payload,
   or a request longer than 8 seconds. By default it also throws when the
-  snapshot is stale or was never written; pass `{ rejectStale: false }` to
+  snapshot is stale, older than `staleAfterDays` (default 14) or was never written; pass `{ rejectStale: false }` to
   accept those.
 - It returns only the public display fields (`PublicReview`,
   `PublicReviewsDisplay`). Cache successful values and handle failures outside
@@ -215,7 +260,7 @@ const { reviews, meta } = await fetchPublicReviewsDisplay("https://www.example.c
 
 | Variable | Purpose |
 | --- | --- |
-| `DATAFORSEO_LOGIN` / `DATAFORSEO_PASSWORD` | DataForSEO API Basic Auth credentials. |
+| `DATAFORSEO_LOGIN` / `DATAFORSEO_PASSWORD` | Basic Auth for the lower-level example. The Vercel adapter uses `DATAFORSEO_USERNAME` for the login. |
 | `DATAFORSEO_WEBHOOK_SECRET` | Shared secret DataForSEO echoes back as `?secret=` on the postback. |
 | `CRON_SECRET` | Bearer token your cron scheduler sends to `refreshReviewsGET`. |
 | `NEXT_PUBLIC_SITE_URL` | Public base URL used to build the postback URL DataForSEO calls back to. Must be `https://` (or `http://localhost` in dev). |

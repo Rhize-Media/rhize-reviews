@@ -32,8 +32,9 @@ describe("createSentryReporter", () => {
 
     report(error, { taskId: "t1", operation: "removePendingTask" }, describeReport(error))
 
+    expect(sentry.captureException.mock.calls[0]?.[0]).not.toHaveProperty("cause")
     expect(sentry.captureMessage).not.toHaveBeenCalled()
-    expect(sentry.captureException).toHaveBeenCalledWith(error, {
+    expect(sentry.captureException).toHaveBeenCalledWith(expect.objectContaining({ code: "storage_unavailable" }), {
       level: "error",
       tags: { "reviews.code": "storage_unavailable" },
       extra: { taskId: "t1", operation: "removePendingTask" },

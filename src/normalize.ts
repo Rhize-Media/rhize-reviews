@@ -12,8 +12,8 @@ function parseTimestamp(value: unknown): string | null {
 function parseRating(value: unknown): 1 | 2 | 3 | 4 | 5 | null {
   const raw = isRecord(value) ? value.value : value
   if (typeof raw !== "number" || !Number.isFinite(raw)) return null
-  const clamped = Math.min(5, Math.max(1, Math.round(raw)))
-  return clamped as 1 | 2 | 3 | 4 | 5
+  if (!Number.isInteger(raw) || raw < 1 || raw > 5) return null
+  return raw as GoogleReview["rating"]
 }
 
 /**
@@ -26,7 +26,7 @@ export function normalizeReviewItem(item: unknown, locationKey: string): GoogleR
   if (!isRecord(item)) return null
 
   const { review_id: reviewId } = item
-  if (typeof reviewId !== "string" || reviewId.length === 0) return null
+  if (typeof reviewId !== "string" || reviewId.trim().length === 0) return null
 
   const publishedAt = parseTimestamp(item.timestamp)
   if (publishedAt === null) return null
@@ -72,10 +72,10 @@ export function parseListingSummary(result: unknown): { rating?: number; reviews
   const summary: { rating?: number; reviewsCount?: number } = {}
 
   const rawRating = isRecord(result.rating) ? result.rating.value : result.rating
-  if (typeof rawRating === "number" && Number.isFinite(rawRating)) summary.rating = rawRating
+  if (typeof rawRating === "number" && Number.isFinite(rawRating) && rawRating >= 1 && rawRating <= 5) summary.rating = rawRating
 
   const rawCount = result.reviews_count
-  if (typeof rawCount === "number" && Number.isFinite(rawCount)) summary.reviewsCount = rawCount
+  if (typeof rawCount === "number" && Number.isSafeInteger(rawCount) && rawCount >= 0) summary.reviewsCount = rawCount
 
   return summary
 }

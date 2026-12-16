@@ -1,3 +1,4 @@
+import { reviewsAreStale } from "./google.js"
 import { timingSafeEqual } from "node:crypto"
 import { ReviewsError } from "./errors.js"
 import { describeReport } from "./report.js"
@@ -158,6 +159,8 @@ export function createReviewsClient(config: ReviewsConfig, deps: ReviewsClientDe
 
   function assertConfigured(): void {
     const missing: string[] = []
+    if (!config.locations.length || new Set(config.locations.map(l => l.key)).size !== config.locations.length)
+      missing.push("locations")
     if (!config.dataforseo.login) missing.push("dataforseo.login")
     if (!config.dataforseo.password) missing.push("dataforseo.password")
     if (!config.webhook.secret) missing.push("webhook.secret")
@@ -166,6 +169,9 @@ export function createReviewsClient(config: ReviewsConfig, deps: ReviewsClientDe
     for (const location of config.locations) {
       // DataForSEO location_name is "City,Region,Country" with NO space after the
       // commas; "New Jersey, United States" fails every task with status 40501.
+      if (!location.key.trim() || location.key.includes(":") || !Object.values(location.identifier).some(v => v.trim())) {
+        missing.push("locations.identifier")
+      }
       const name = location.locationName
       if (!name || name !== name.trim() || /,\s/.test(name)) {
         missing.push(`locations.${location.key}.locationName (comma-separated, no spaces after commas)`)
@@ -354,7 +360,8 @@ export function createReviewsClient(config: ReviewsConfig, deps: ReviewsClientDe
     const rawItems = Array.isArray(rawResult.items) ? rawResult.items : []
     const normalized = rawItems.map(item => normalizeReviewItem(item, location.key))
     const reviews = normalized.filter((review): review is GoogleReview => review !== null)
-    const invalidItemsCount = rawItems.length - reviews.length
+    const inconsistent = rawResult.items_count !== undefined && rawResult.items_count !== rawItems.length
+    const invalidItemsCount = rawItems.length - reviews.length + Number(!Array.isArray(rawResult.items) || inconsistent)
 
     const listingSummary = parseListingSummary(rawResult)
 
@@ -425,11 +432,14 @@ export function createReviewsClient(config: ReviewsConfig, deps: ReviewsClientDe
     const processedIds = new Set((initialFresh?.snapshot.processedTasks ?? []).map(receipt => receipt.taskId))
     const ownLocationKeys = new Set(config.locations.map(location => location.key))
 
+    const pending = initialFresh?.snapshot.metadata.pendingTasks ?? []
+    if (config.sync?.recoverPendingOnly && !pending.length) return []
     const readyTasks = await listReadyTasks(config.dataforseo, fetchImpl)
     const recovered: RefreshResult["recovered"] = []
 
     for (const { id: taskId, tag } of readyTasks) {
       if (processedIds.has(taskId)) continue
+      if (config.sync?.recoverPendingOnly && !pending.some(task => task.taskId === taskId)) continue
 
       const parsedTag = tag ? parseTag(tag, legacyLocationKeys) : null
       if (!parsedTag || !ownLocationKeys.has(parsedTag.locationKey)) continue
@@ -509,7 +519,7 @@ export function createReviewsClient(config: ReviewsConfig, deps: ReviewsClientDe
       const staleAfterDays = config.sync?.staleAfterDays ?? DEFAULT_STALE_AFTER_DAYS
       if (freshRead?.snapshot.lastUpdated) {
         const ageMs = now.getTime() - Date.parse(freshRead.snapshot.lastUpdated)
-        if (ageMs > staleAfterDays * DAY_MS) {
+        if (ageMs > staleAfterDays * DAY_MS || (freshRead.snapshot.processedTasks.length && reviewsAreStale(freshRead.snapshot, staleAfterDays, now.getTime()))) {
           report(new ReviewsError("snapshot_stale", "Reviews snapshot has not been refreshed recently"), {
             lastUpdated: freshRead.snapshot.lastUpdated,
             ageMs,
@@ -535,6 +545,7 @@ export function createReviewsClient(config: ReviewsConfig, deps: ReviewsClientDe
         return r
       })
 
+      if (!finalRequests.length) return { ok: true, recovered, accepted: [], rejected: [], skipped: null }
       const postbackUrl = buildPostbackUrl(config.webhook.publicBaseUrl, config.webhook.secret)
       const taskRequests = finalRequests.map(r => ({
         location: r.location,
@@ -572,7 +583,7 @@ export function createReviewsClient(config: ReviewsConfig, deps: ReviewsClientDe
         }
       }
 
-      return { ok: true, recovered, accepted, rejected, skipped: null }
+      return { ok: rejected.length === 0, recovered, accepted, rejected, skipped: null }
     } finally {
       // Best-effort: a release failure must never mask the run's own result or
       // error (e.g. a thrown billing/transport error above). The lease still

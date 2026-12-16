@@ -376,7 +376,7 @@ describe("reviewsApiGET", () => {
     const response = await reviewsApiGET()
     const json = (await response.json()) as { meta: { perLocation: Record<string, unknown> } }
 
-    expect(json.meta).toMatchObject({ stale: false, lastUpdated: SNAPSHOT.lastUpdated, totalReviews: 10, averageRating: 4.5 })
+    expect(json.meta).toMatchObject({ stale: true, lastUpdated: SNAPSHOT.lastUpdated, totalReviews: 10, averageRating: 4.5 })
     expect(json.meta.perLocation).toEqual({
       vineland: { count: 10, rating: 4.5, lastSyncMode: "incremental", lastResultAt: "2026-09-20T00:00:00.000Z" },
     })
@@ -393,8 +393,8 @@ describe("reviewsApiGET", () => {
       text: "Great!",
       publishedAt: "2026-09-20T00:00:00.000Z",
       relativeTime: "a week ago",
-      reviewUrl: "https://example.com/review/r1",
-      profileImageUrl: "https://example.com/avatar.png",
+      reviewUrl: "https://www.google.com/maps/reviews/data=r1",
+      profileImageUrl: "https://lh3.googleusercontent.com/avatar.png",
       ownerReply: { text: "Thanks!", publishedAt: "2026-09-21T00:00:00.000Z" },
       displayable: true,
       pendingRemovalAt: null,
@@ -414,8 +414,8 @@ describe("reviewsApiGET", () => {
         text: "Great!",
         publishedAt: "2026-09-20T00:00:00.000Z",
         relativeTime: "a week ago",
-        reviewUrl: "https://example.com/review/r1",
-        profileImageUrl: "https://example.com/avatar.png",
+        reviewUrl: "https://www.google.com/maps/reviews/data=r1",
+        profileImageUrl: "https://lh3.googleusercontent.com/avatar.png",
         ownerReply: { text: "Thanks!", publishedAt: "2026-09-21T00:00:00.000Z" },
       },
     ])
@@ -440,4 +440,15 @@ describe("reviewsApiGET", () => {
 
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=60")
   })
+})
+
+it("distinguishes partial acceptance from total rejection", async () => {
+  for (const partial of [true, false]) {
+    const client = fakeClient({ runRefresh: async () => ({ ok: false, recovered: [], skipped: null,
+      accepted: partial ? [{taskId:"a",locationKey:"a",mode:"incremental",depth:10}] : [],
+      rejected: [{locationKey:"b",statusCode:40501,statusMessage:"invalid location"}] }) })
+    const response = await createReviewsHandlers(client).refreshReviewsGET(new Request("https://example.com"))
+    expect(response.status).toBe(partial ? 207 : 502)
+    await expect(response.json()).resolves.toMatchObject({ ok:false, error:partial ? "partial_rejection" : "task_rejected" })
+  }
 })

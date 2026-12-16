@@ -41,11 +41,11 @@ const RULES: Record<string, Rule> = {
   storage_conflict_exhausted: { level: "error", fingerprint: () => ["rhize-reviews", "storage_conflict_exhausted"] },
   task_no_results: {
     level: "warning",
-    fingerprint: (_error, context) => ["rhize-reviews", "task_no_results", String(context.locationKey ?? "unknown")],
+    fingerprint: (_error, context) => ["rhize-reviews", "task_no_results", String(safeContext(context).locationKey ?? "unknown")],
   },
   task_rejected: {
     level: "error",
-    fingerprint: (_error, context) => ["rhize-reviews", "task_rejected", String(context.locationKey ?? "unknown")],
+    fingerprint: (_error, context) => ["rhize-reviews", "task_rejected", String(safeContext(context).locationKey ?? "unknown")],
   },
 }
 
@@ -65,11 +65,16 @@ export function describeReport(error: unknown, context: Record<string, unknown> 
   return hint
 }
 
-/** Returns `ReviewsError.extra` minus anything unsafe to ship to a tracker. */
+// Allow only operational fields. Never forward a raw provider message, URL, nested object or cause.
+const fields = new Set(["handler", "operation", "code", "site", "endpoint", "status", "statusCode",
+  "errorBodyLength", "attempts", "taskId", "locationKey", "ageMs", "source", "lastUpdated"])
+export function safeContext(context: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(context).filter(([key, value]) =>
+    fields.has(key) && (typeof value === "number" || (typeof value === "string" && /^[a-zA-Z0-9_./:-]{1,150}$/.test(value) && !value.includes("://")))))
+}
+
 export function safeErrorExtra(error: unknown): Record<string, unknown> {
-  if (!(error instanceof ReviewsError) || !error.extra) return {}
-  const { cause: _cause, ...rest } = error.extra
-  return rest
+  return error instanceof ReviewsError && error.extra ? safeContext(error.extra) : {}
 }
 
 type ConsoleLike = { error: (...args: unknown[]) => void; warn: (...args: unknown[]) => void; info: (...args: unknown[]) => void }
@@ -82,6 +87,6 @@ type ConsoleLike = { error: (...args: unknown[]) => void; warn: (...args: unknow
 export function createConsoleReporter(logger: ConsoleLike = console) {
   return (error: unknown, context: Record<string, unknown>, hint: ReportHint = describeReport(error, context)): void => {
     const method = hint.level === "error" ? "error" : hint.level === "warning" ? "warn" : "info"
-    logger[method](`[reviews] ${hint.level} ${hint.code}${hint.message ? ` — ${hint.message}` : ""}`, { ...context, ...safeErrorExtra(error) }, error)
+    logger[method](`[reviews] ${hint.level} ${hint.code}${hint.message ? ` — ${hint.message}` : ""}`, { ...safeContext(context), ...safeErrorExtra(error) })
   }
 }

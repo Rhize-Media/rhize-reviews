@@ -27,6 +27,7 @@ export interface GoogleReview {
 }
 
 export interface LocationSyncMetadata {
+  identifier?: ReviewIdentifier
   count: number
   rating: number
   lastSyncMode: ReviewSyncMode | null
@@ -34,6 +35,7 @@ export interface LocationSyncMetadata {
   lastAcceptedTaskId?: string
   lastResultAt?: string
   lastIncrementalAt?: string
+  listing?: { count: number; rating: number; observedAt: string }
   lastFullAttemptAt?: string
   lastFullReconciledAt?: string
   requestedDepth?: number
@@ -119,8 +121,9 @@ export interface ReviewsConfig {
   dataforseo: { login: string; password: string; baseUrl?: string; /** Per-request fetch timeout (default 20 000 ms). */ timeoutMs?: number }
   webhook: { secret: string; publicBaseUrl: string }
   cron: { secret: string }
-  storage: { storeId?: string; allowReadWriteToken?: boolean; pathname?: string }
+  storage: { requireListingIdentity?: boolean; storeId?: string; allowReadWriteToken?: boolean; pathname?: string }
   sync?: {
+    recoverPendingOnly?: boolean
     fullReconciliationEnabled?: boolean
     removalEnabled?: boolean
     incrementalDepth?: number
@@ -136,7 +139,7 @@ export interface ReviewsConfig {
 }
 
 export interface RefreshResult {
-  ok: true
+  ok: boolean
   recovered: Array<{ taskId: string; locationKey: string; decision: ReconciliationDecision }>
   accepted: Array<{ taskId: string; locationKey: string; mode: ReviewSyncMode; depth: number }>
   rejected: Array<{ locationKey: string; statusCode: number; statusMessage: string }>

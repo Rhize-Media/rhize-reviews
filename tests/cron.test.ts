@@ -136,3 +136,9 @@ describe("selectTaskRequests", () => {
     expect(result).toHaveLength(1)
   })
 })
+
+it("respects a paid attempt even if removals were off or the depth was capped", () => {
+  const snapshot = snapshotWith({vineland:{count:600, rating:4, lastSyncMode:"full", lastFullAttemptAt:now.toISOString()}})
+  expect(selectTaskRequests(snapshot, [vineland], baseOpts)[0]?.mode).toBe("incremental")
+  expect(selectTaskRequests(snapshot, [vineland], {...baseOpts, fullEnabled:false, forceFull:true})[0]?.mode).toBe("full")
+})

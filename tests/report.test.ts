@@ -46,7 +46,7 @@ describe("safeErrorExtra", () => {
 })
 
 describe("createConsoleReporter", () => {
-  it("logs level, code, message, merged context and the error via the matching console method", () => {
+  it("logs level, code, message, safe context only via the matching console method", () => {
     const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() }
     const report = createConsoleReporter(logger)
     const billing = new ReviewsError("dataforseo_billing", "m", { endpoint: "/e" })
@@ -54,10 +54,9 @@ describe("createConsoleReporter", () => {
     expect(logger.error).toHaveBeenCalledWith(
       "[reviews] error dataforseo_billing — DataForSEO account has insufficient funds (402 Payment Required)",
       { handler: "refreshReviewsGET", endpoint: "/e" },
-      billing,
     )
     const stale = new ReviewsError("snapshot_stale", "s")
     report(stale, { ageMs: 1 })
-    expect(logger.warn).toHaveBeenCalledWith("[reviews] warning snapshot_stale", { ageMs: 1 }, stale)
+    expect(logger.warn).toHaveBeenCalledWith("[reviews] warning snapshot_stale", { ageMs: 1 })
   })
 })
