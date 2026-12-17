@@ -10,8 +10,44 @@ adapter you're using (Next.js route handlers are the primary target below).
 
 ## Install
 
-Install the exact release with `npm install --save-exact @rhize/reviews@0.1.5`.
-Use server imports only. Node 20+ is required.
+Install the exact release with `npm install --save-exact @rhize/reviews@0.2.0`.
+Use Node 20+ for the server imports (`@rhize/reviews`, `/next` and `/sentry`). These entry points do not import React or CSS. Existing sites can keep their current display.
+
+## Optional React carousel
+
+Import `@rhize/reviews/react` only where you want a vertical carousel. The host supplies React 18.2 or 19. The component has no data fetching or provider dependencies. In a Next.js server component, pass your rendered cards as children. Each card should have one HTML element as its root. Keep the rating, heading and link to all reviews outside the scrolling region.
+
+```tsx
+import { ReviewCarousel } from "@rhize/reviews/react"
+import "@rhize/reviews/carousel.css" // optional starter styles
+
+export function Reviews({ cards }: { cards: React.ReactElement[] }) {
+  if (cards.length < 2) return <>{cards}</>
+  return <ReviewCarousel classNames={{ root: "brandReviews" }}>{cards}</ReviewCarousel>
+}
+```
+
+Give each card a stable key. The HTML contains the cards once, in the order supplied, with working links and native scrolling even before JavaScript loads. Author attribution and review selection stay with the site. The carousel pauses on hover or keyboard focus, stops offscreen, resumes after manual interaction and respects reduced motion. Pass `autoScroll={false}` for manual scrolling only. Arrows appear only when content overflows. Override `label`, `previousLabel` and `nextLabel` for localized accessible names.
+
+Set variables on a wrapper or the root class to match each brand. For example:
+
+```css
+.brandReviews {
+  --rhize-reviews-accent: #7c2d12;
+  --rhize-reviews-text: #292524;
+  --rhize-reviews-surface: #fff7ed;
+  --rhize-reviews-border: #c2410c;
+  --rhize-reviews-font: Georgia, serif;
+  --rhize-reviews-radius: 12px;
+  --rhize-reviews-button-radius: 50%;
+  --rhize-reviews-gap: 1rem;
+  --rhize-reviews-padding: 1.25rem;
+  --rhize-reviews-height: min(540px, 65svh);
+  --rhize-reviews-mobile-height: min(490px, 60svh);
+}
+```
+
+For custom design systems, omit the stylesheet and pass `classNames={{ root: styles.carousel, controls: styles.controls, button: styles.arrow, viewport: styles.viewport }}`. Give the viewport `position: relative; overflow-y: auto; max-height: min(540px, 65svh)` so cards can scroll and arrows align. Style the cards in your own markup. Use `[data-playing="true"]` on the viewport for motion-only effects. Never pass private snapshots or server credentials as client props.
 
 ## One Google listing on Vercel
 

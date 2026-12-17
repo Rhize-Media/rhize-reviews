@@ -1,6 +1,6 @@
 {
   "name": "@rhize/reviews",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "Google reviews pipeline for Next.js sites: DataForSEO task \u2192 postback webhook \u2192 private Vercel Blob snapshot \u2192 cached reader",
   "license": "MIT",
   "repository": {
@@ -14,7 +14,8 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "carousel.css"
   ],
   "exports": {
     ".": {
@@ -31,11 +32,19 @@
       "types": "./dist/sentry/index.d.ts",
       "import": "./dist/sentry/index.js",
       "default": "./dist/sentry/index.js"
-    }
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "import": "./dist/react/index.js",
+      "default": "./dist/react/index.js"
+    },
+    "./carousel.css": "./carousel.css"
   },
-  "sideEffects": false,
+  "sideEffects": [
+    "./carousel.css"
+  ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && tsup --config tsup.react.config.ts",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -47,6 +56,10 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tsup": "^8.5.0",
     "typescript": "^5.9.0",
     "vitest": "^4.1.0"
@@ -54,5 +67,13 @@
   "publishConfig": {
     "access": "public",
     "provenance": true
+  },
+  "peerDependencies": {
+    "react": "^18.2.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   }
 }

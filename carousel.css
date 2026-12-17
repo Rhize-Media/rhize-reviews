@@ -1,0 +1,75 @@
+/* Optional. Set these variables on a carousel or a brand wrapper. */
+[data-rhize-carousel] {
+  min-width: 0;
+  position: relative;
+  padding-top: 56px;
+  color: var(--rhize-reviews-text, inherit);
+  font-family: var(--rhize-reviews-font, inherit);
+}
+
+[data-rhize-carousel] > [data-rhize-controls] {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+[data-rhize-controls] > button[type="button"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--rhize-reviews-border, currentColor);
+  border-radius: var(--rhize-reviews-button-radius, 50%);
+  color: var(--rhize-reviews-accent, inherit);
+  background: var(--rhize-reviews-surface, transparent);
+  cursor: pointer;
+}
+
+[data-rhize-controls] > button[type="button"]:hover {
+  border-color: currentColor;
+}
+
+[data-rhize-carousel] :focus-visible {
+  outline: 2px solid var(--rhize-reviews-accent, currentColor);
+  outline-offset: 2px;
+}
+
+[data-rhize-carousel] > [data-rhize-viewport] {
+  position: relative;
+  overflow-y: auto;
+  max-height: var(--rhize-reviews-height, min(540px, 65svh));
+  scrollbar-width: thin;
+  padding-inline-end: 8px;
+}
+
+[data-rhize-viewport][data-playing="true"] {
+  mask-image: linear-gradient(transparent, #000 7%, #000 91%, transparent);
+  scrollbar-color: transparent transparent;
+}
+
+[data-rhize-viewport] > * {
+  margin: 0;
+  overflow-wrap: anywhere;
+  padding: var(--rhize-reviews-padding, clamp(18px, 2vw, 28px));
+  border: 1px solid var(--rhize-reviews-border, currentColor);
+  border-radius: var(--rhize-reviews-radius, 16px);
+  background: var(--rhize-reviews-surface, transparent);
+}
+
+[data-rhize-viewport] > * + * {
+  margin-top: var(--rhize-reviews-gap, 16px);
+}
+
+[data-rhize-viewport] a {
+  color: var(--rhize-reviews-accent, currentColor);
+}
+
+@media (max-width: 840px) {
+  [data-rhize-carousel] > [data-rhize-viewport] {
+    max-height: var(--rhize-reviews-mobile-height, var(--rhize-reviews-height, min(490px, 60svh)));
+  }
+}
